@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>دردشة خاصة • P2P</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/canvas-confetti/1.9.2/confetti.browser.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg-app:#0b141a;
+    --bg-panel:#111b21;
+    --bg-header:#1f2c34;
+    --bg-input:#2a3942;
+    --accent:#00a884;
+    --accent-dark:#008069;
+    --accent-light:#06cf9c;
+    --bubble-out:#005c4b;
+    --bubble-in:#202c33;
+    --text-primary:#e9edef;
+    --text-secondary:#8696a0;
+    --text-muted:#667781;
+    --danger:#f15c6d;
+    --border:#2a3942;
+  }
+  *{ -webkit-tap-highlight-color: transparent; }
+  html,body{
+    height:100%;
+    background:var(--bg-app);
+    font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif;
+    color:var(--text-primary);
+    overscroll-behavior:none;
+  }
+  #app{ height:100dvh; height:100vh; width:100%; overflow:hidden; }
+  ::-webkit-scrollbar{ width:6px; height:6px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+  ::-webkit-scrollbar-thumb{ background:#3b4a54; border-radius:10px; }
+  ::selection{ background:var(--accent); color:#fff; }
+
+  .bg-chat-pattern{
+    background-color: var(--bg-app);
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(0,168,132,0.045) 0%, transparent 45%),
+      radial-gradient(circle at 85% 30%, rgba(0,168,132,0.035) 0%, transparent 40%),
+      radial-gradient(circle at 50% 80%, rgba(0,168,132,0.03) 0%, transparent 45%);
+  }
+
+  /* ---------- Message animations ---------- */
+  @keyframes slideInRight{
+    from{ opacity:0; transform:translateX(18px) scale(.96); }
+    to{ opacity:1; transform:translateX(0) scale(1); }
+  }
+  @keyframes slideInLeft{
+    from{ opacity:0; transform:translateX(-18px) scale(.96); }
+    to{ opacity:1; transform:translateX(0) scale(1); }
+  }
+  .msg-out{ animation:slideInRight .28s cubic-bezier(.2,.8,.3,1) both; }
+  .msg-in{ animation:slideInLeft .28s cubic-bezier(.2,.8,.3,1) both; }
+
+  @keyframes fadeUp{
+    from{ opacity:0; transform:translateY(10px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+  .fade-up{ animation:fadeUp .35s ease both; }
+
+  @keyframes fadeScale{
+    from{ opacity:0; transform:scale(.9); }
+    to{ opacity:1; transform:scale(1); }
+  }
+  .fade-scale{ animation:fadeScale .22s ease both; }
+
+  @keyframes popIn{
+    0%{ transform:scale(0); opacity:0; }
+    70%{ transform:scale(1.15); }
+    100%{ transform:scale(1); opacity:1; }
+  }
+  .pop-in{ animation:popIn .3s cubic-bezier(.34,1.56,.64,1) both; }
+
+  /* typing dots */
+  @keyframes typingBounce{
+    0%,60%,100%{ transform:translateY(0); opacity:.5; }
+    30%{ transform:translateY(-5px); opacity:1; }
+  }
+  .typing-dot{ animation:typingBounce 1.1s infinite ease-in-out; }
+  .typing-dot:nth-child(2){ animation-delay:.15s; }
+  .typing-dot:nth-child(3){ animation-delay:.3s; }
+
+  /* online pulse */
+  @keyframes pulseRing{
+    0%{ box-shadow:0 0 0 0 rgba(6,207,156,.55); }
+    100%{ box-shadow:0 0 0 8px rgba(6,207,156,0); }
+  }
+  .pulse-online{ animation:pulseRing 1.8s infinite; }
+
+  @keyframes spinSlow{ to{ transform:rotate(360deg); } }
+  .spin-slow{ animation:spinSlow 1.6s linear infinite; }
+
+  @keyframes shimmer{
+    0%{ background-position:-200px 0; }
+    100%{ background-position:200px 0; }
+  }
+  .shimmer{
+    background:linear-gradient(90deg,var(--bg-input) 25%,#374a54 37%,var(--bg-input) 63%);
+    background-size:400px 100%;
+    animation:shimmer 1.4s infinite linear;
+  }
+
+  /* checkmarks */
+  .check-sent{ color:var(--text-secondary); }
+  .check-delivered{ color:#53bdeb; }
+
+  /* bubble tails */
+  .bubble-out{ border-radius:12px 12px 3px 12px; }
+  .bubble-in{ border-radius:12px 12px 12px 3px; }
+
+  .msg-link{ color:#53bdeb; text-decoration:underline; word-break:break-all; }
+
+  /* Reaction chip */
+  .reaction-chip{
+    animation:popIn .25s cubic-bezier(.34,1.56,.64,1) both;
+  }
+
+  /* modal backdrop */
+  .modal-backdrop{
+    background:rgba(0,0,0,.75);
+    backdrop-filter:blur(3px);
+  }
+
+  /* lightbox image */
+  #lightboxImg{
+    touch-action:none;
+    transition:transform .08s ease-out;
+    cursor:grab;
+  }
+
+  input, textarea{ font-family:inherit; }
+  input::placeholder, textarea::placeholder{ color:var(--text-muted); }
+
+  .code-input{
+    letter-spacing:.15em;
+    font-weight:700;
+  }
+
+  .btn-press{ transition:transform .12s ease, background-color .15s ease, opacity .15s ease; }
+  .btn-press:active{ transform:scale(.92); }
+
+  .icon-btn{
+    width:40px;height:40px;border-radius:9999px;
+    display:flex;align-items:center;justify-content:center;
+    color:var(--text-secondary);
+  }
+  .icon-btn:hover{ background:rgba(255,255,255,.06); color:var(--text-primary); }
+
+  .scrollbar-none::-webkit-scrollbar{ display:none; }
+
+  .voice-bar{
+    height:26px;
+    display:flex; align-items:center; gap:2px;
+  }
+  .voice-bar span{
+    width:3px; border-radius:2px; background:currentColor; opacity:.55;
+  }
+
+  @keyframes recPulse{
+    0%,100%{ opacity:1; transform:scale(1); }
+    50%{ opacity:.4; transform:scale(1.3); }
+  }
+  .rec-dot{ animation:recPulse 1s infinite; }
+
+  .toast-enter{ animation:fadeUp .25s ease both; }
+
+  .status-badge{
+    transition:all .25s ease;
+  }
+
+  textarea#messageInput{
+    max-height:120px;
+    scrollbar-width:thin;
+  }
+
+  @media (max-width:640px){
+    .desktop-only{ display:none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="app" class="bg-chat-pattern"></div>
+
+<script>
+/* =========================================================================
+   STATE
+========================================================================= */
+const state = {
+  screen: 'connect',        // 'connect' | 'chat'
+  peer: null,
+  conn: null,
+  myId: '',
+  remoteId: '',
+  status: 'idle',           // idle | creating | waiting | connecting | connected | disconnected
+  messages: [],
+  incomingBuffers: {},      // id -> { chunks:[], total, meta }
+  typingTimeout: null,
+  peerTyping: false,
+  peerTypingTimer: null,
+  mediaRecorder: null,
+  audioChunks: [],
+  isRecording: false,
+  recordStart: 0,
+  recordTimerInt: null,
+  pendingImageFile: null,
+  activeReactionMsgId: null,
+  soundOn: true,
+  audioCtx: null,
+  reconnectAttempts: 0,
+};
+
+const STORAGE_KEYS = {
+  code: 'p2pchat_my_code',
+  history: 'p2pchat_history',
+  soundOn: 'p2pchat_sound_on',
+};
+
+/* =========================================================================
+   UTILITIES
+========================================================================= */
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,9); }
+
+function genShortCode(len=7){
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+  let out = '';
+  for(let i=0;i<len;i++) out += chars[Math.floor(Math.random()*chars.length)];
+  return out;
+}
+
+function escapeHtml(str){
+  return String(str)
+    .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    .replaceAll('"','&quot;').replaceAll("'",'&#39;');
+}
+
+function linkify(text){
+  const urlRegex = /((https?:\/\/|www\.)[^\s<]+)/g;
+  return escapeHtml(text).replace(urlRegex, (m) => {
+    const href = m.startsWith('http') ? m : 'https://' + m;
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="msg-link">${m}</a>`;
+  });
+}
+
+function formatTime(ts){
+  const d = new Date(ts);
+  let h = d.getHours(); const m = d.getMinutes().toString().padStart(2,'0');
+  const ampm = h >= 12 ? 'م' : 'ص';
+  h = h % 12; if(h === 0) h = 12;
+  return `${h}:${m} ${ampm}`;
+}
+
+function formatDuration(sec){
+  const m = Math.floor(sec/60).toString().padStart(2,'0');
+  const s = Math.floor(sec%60).toString().padStart(2,'0');
+  return `${m}:${s}`;
+}
+
+function saveHistory(){
+  try{
+    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(state.messages.slice(-400)));
+  }catch(e){ console.warn('تعذر الحفظ محلياً', e); }
+}
+
+function loadHistory(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEYS.history);
+    if(raw) state.messages = JSON.parse(raw);
+  }catch(e){ state.messages = []; }
+}
+
+function refreshIcons(){
+  if(window.lucide) lucide.createIcons();
+}
+
+function toast(msg, icon='info'){
+  const el = document.getElementById('toastHost');
+  const colors = { info:'bg-slate-700', success:'bg-emerald-700', error:'bg-red-700' };
+  const t = document.createElement('div');
+  t.className = `toast-enter ${colors[icon]||colors.info} text-sm text-white px-4 py-2.5 rounded-xl shadow-lg mb-2 max-w-[90vw]`;
+  t.textContent = msg;
+  el.appendChild(t);
+  setTimeout(()=>{
+    t.style.transition='opacity .3s ease, transform .3s ease';
+    t.style.opacity='0'; t.style.transform='translateY(-6px)';
+    setTimeout(()=>t.remove(),300);
+  }, 2600);
+}
+
+/* =========================================================================
+   SOUND EFFECTS (Web Audio API)
+========================================================================= */
+function ensureAudioCtx(){
+  if(!state.audioCtx){
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    state.audioCtx = new Ctx();
+  }
+  if(state.audioCtx.state === 'suspended') state.audioCtx.resume();
+  return state.audioCtx;
+}
+
+function playTone(freqs, duration=0.09, type='sine', gainVal=0.05){
+  if(!state.soundOn) return;
+  try{
+    const ctx = ensureAudioCtx();
+    const now = ctx.currentTime;
+    freqs.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f, now + i*duration);
+      gain.gain.setValueAtTime(0, now + i*duration);
+      gain.gain.linearRampToValueAtTime(gainVal, now + i*duration + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i*duration + duration);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now + i*duration);
+      osc.stop(now + i*duration + duration + 0.02);
+    });
+  }catch(e){}
+}
+
+const Sound = {
+  send: () => playTone([700, 900], 0.06, 'sine', 0.045),
+  receive: () => playTone([560, 760], 0.07, 'sine', 0.05),
+  connect: () => playTone([440, 660, 880], 0.09, 'triangle', 0.045),
+  disconnect: () => playTone([500, 340], 0.11, 'sawtooth', 0.035),
+  pop: () => playTone([900], 0.05, 'sine', 0.03),
+};
+
+/* =========================================================================
+   NOTIFICATIONS
+========================================================================= */
+function requestNotifPermission(){
+  if('Notification' in window && Notification.permission === 'default'){
+    Notification.requestPermission().catch(()=>{});
+  }
+}
+function notify(title, body){
+  if(document.visibilityState === 'visible') return;
+  if('Notification' in window && Notification.permission === 'granted'){
+    try{ new Notification(title, { body, icon:'', silent:true }); }catch(e){}
+  }
+}
+
+/* =========================================================================
+   RENDER: ROOT
+========================================================================= */
+function render(){
+  const app = document.getElementById('app');
+  app.innerHTML = state.screen === 'connect' ? ConnectScreen() : ChatScreen();
+  refreshIcons();
+  if(state.screen === 'connect') bindConnectEvents();
+  else bindChatEvents();
+}
+
+/* =========================================================================
+   CONNECT SCREEN
+========================================================================= */
+function statusBadge(){
+  const map = {
+    idle:      { text:'جاري التهيئة...', cls:'bg-slate-700 text-slate-200', icon:'loader' },
+    creating:  { text:'جاري إنشاء الكود...', cls:'bg-slate-700 text-slate-200', icon:'loader' },
+    waiting:   { text:'في انتظار الطرف الآخر...', cls:'bg-amber-900/60 text-amber-300', icon:'clock' },
+    connecting:{ text:'جاري الاتصال...', cls:'bg-amber-900/60 text-amber-300', icon:'loader' },
+    connected: { text:'🟢 متصل الآن', cls:'bg-emerald-900/50 text-emerald-300', icon:'check-circle-2' },
+    disconnected:{ text:'🔴 تم قطع الاتصال', cls:'bg-red-900/50 text-red-300', icon:'x-circle' },
+  };
+  const s = map[state.status] || map.idle;
+  const spin = (state.status==='idle'||state.status==='creating'||state.status==='connecting') ? 'spin-slow' : '';
+  return `<span class="status-badge inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${s.cls}">
+      <i data-lucide="${s.icon}" class="w-3.5 h-3.5 ${spin}"></i> ${s.text}
+    </span>`;
+}
+
+function ConnectScreen(){
+  return `
+  <div class="h-full w-full flex flex-col items-center justify-center p-5 relative overflow-y-auto">
+    <div id="toastHost" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center"></div>
+
+    <div class="w-full max-w-md fade-up">
+      <div class="flex flex-col items-center mb-7">
+        <div class="w-16 h-16 rounded-2xl flex items-center justify-center mb-3"
+             style="background:linear-gradient(135deg,var(--accent),var(--accent-dark));">
+          <i data-lucide="message-circle" class="w-8 h-8 text-white"></i>
+        </div>
+        <h1 class="text-2xl font-extrabold tracking-tight">دردشة خاصة</h1>
+        <p class="text-sm mt-1" style="color:var(--text-secondary)">اتصال مباشر بين شخصين فقط • بدون سيرفر وسيط</p>
+        <div class="mt-3">${statusBadge()}</div>
+      </div>
+
+      <div class="rounded-2xl p-5 mb-4" style="background:var(--bg-panel); border:1px solid var(--border)">
+        <div class="flex items-center gap-2 mb-3">
+          <i data-lucide="qr-code" class="w-4 h-4" style="color:var(--accent-light)"></i>
+          <h2 class="font-bold text-sm">كودك الخاص</h2>
+        </div>
+        <p class="text-xs mb-3" style="color:var(--text-secondary)">شارك هذا الكود مع صاحبك ليتصل بيك مباشرة</p>
+        <div class="flex items-center gap-2">
+          <div id="myCodeBox" class="flex-1 rounded-xl px-4 py-3 text-center text-lg code-input" style="background:var(--bg-input); letter-spacing:2px;">
+            ${state.myId ? state.myId.replace('p2pchat-','') : '••••••••'}
+          </div>
+          <button id="copyCodeBtn" class="icon-btn btn-press" style="background:var(--bg-input)" title="نسخ الكود">
+            <i data-lucide="copy" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 my-2">
+        <div class="flex-1 h-px" style="background:var(--border)"></div>
+        <span class="text-xs" style="color:var(--text-muted)">أو</span>
+        <div class="flex-1 h-px" style="background:var(--border)"></div>
+      </div>
+
+      <div class="rounded-2xl p-5" style="background:var(--bg-panel); border:1px solid var(--border)">
+        <div class="flex items-center gap-2 mb-3">
+          <i data-lucide="link-2" class="w-4 h-4" style="color:var(--accent-light)"></i>
+          <h2 class="font-bold text-sm">اتصل بصاحبك</h2>
+        </div>
+        <p class="text-xs mb-3" style="color:var(--text-secondary)">اكتب الكود اللي بعتهولك</p>
+        <div class="flex items-center gap-2">
+          <input id="remoteCodeInput" maxlength="7" placeholder="XXXXXXX"
+            class="flex-1 rounded-xl px-4 py-3 text-center text-lg code-input outline-none focus:ring-2"
+            style="background:var(--bg-input); --tw-ring-color:var(--accent)" />
+          <button id="connectBtn" class="btn-press px-5 py-3 rounded-xl font-bold text-white flex items-center gap-2"
+            style="background:var(--accent)">
+            <i data-lucide="send-horizontal" class="w-4 h-4"></i> اتصال
+          </button>
+        </div>
+      </div>
+
+      <p class="text-center text-[11px] mt-6" style="color:var(--text-muted)">
+        🔒 الرسائل بتتبعت مباشرة بين الجهازين، مفيش أي سيرفر بيسجل محادثتك
+      </p>
+    </div>
+  </div>`;
+}
+
+function bindConnectEvents(){
+  const copyBtn = document.getElementById('copyCodeBtn');
+  if(copyBtn) copyBtn.onclick = () => {
+    const code = state.myId.replace('p2pchat-','');
+    copyToClipboard(code);
+    toast('تم نسخ الكود ✅', 'success');
+    Sound.pop();
+  };
+  const input = document.getElementById('remoteCodeInput');
+  const connectBtn = document.getElementById('connectBtn');
+  if(input){
+    input.addEventListener('input', () => { input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g,''); });
+    input.addEventListener('keydown', (e) => { if(e.key === 'Enter') doConnect(); });
+  }
+  if(connectBtn) connectBtn.onclick = doConnect;
+
+  function doConnect(){
+    const val = input.value.trim();
+    if(val.length < 4){ toast('اكتب الكود صح يا صاحبي 🙂', 'error'); return; }
+    connectToPeer('p2pchat-' + val);
+  }
+}
+
+function copyToClipboard(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).catch(()=>fallbackCopy(text));
+  } else fallbackCopy(text);
+}
+function fallbackCopy(text){
+  const ta = document.createElement('textarea');
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  ta.remove();
+}
+
+/* =========================================================================
+   PEERJS SETUP
+========================================================================= */
+function initPeer(){
+  state.status = 'creating';
+  updateStatusOnly();
+
+  let savedCode = localStorage.getItem(STORAGE_KEYS.code);
+  if(!savedCode) savedCode = genShortCode();
+  const peerId = 'p2pchat-' + savedCode;
+
+  const peer = new Peer(peerId, {
+    debug: 1,
+  });
+  state.peer = peer;
+
+  peer.on('open', (id) => {
+    state.myId = id;
+    localStorage.setItem(STORAGE_KEYS.code, savedCode);
+    state.status = 'waiting';
+    updateStatusOnly();
+    render();
+  });
+
+  peer.on('connection', (conn) => {
+    if(state.conn && state.conn.open){
+      conn.close();
+      return;
+    }
+    state.remoteId = conn.peer;
+    setupConnection(conn);
+  });
+
+  peer.on('disconnected', () => {
+    if(state.status !== 'connected'){
+      state.status = 'disconnected';
+      updateStatusOnly(); render();
+    }
+    setTimeout(() => { try{ peer.reconnect(); }catch(e){} }, 1500);
+  });
+
+  peer.on('error', (err) => {
+    console.warn('Peer error:', err);
+    if(err.type === 'peer-unavailable'){
+      toast('الكود غير صحيح أو صاحبك لسه مادخلش 🙁', 'error');
+      state.status = 'waiting';
+      updateStatusOnly(); render();
+    } else if(err.type === 'unavailable-id'){
+      localStorage.removeItem(STORAGE_KEYS.code);
+      toast('جاري توليد كود جديد...', 'info');
+      setTimeout(initPeer, 500);
+    } else {
+      toast('حصلت مشكلة في الاتصال، بنحاول تاني...', 'error');
+    }
+  });
+
+  peer.on('close', () => {
+    state.status = 'disconnected';
+    updateStatusOnly(); render();
+  });
+}
+
+function connectToPeer(remoteId){
+  if(!state.peer || state.peer.disconnected){ toast('لسه بنجهز الاتصال، لحظة...', 'info'); return; }
+  state.status = 'connecting';
+  updateStatusOnly(); render();
+  const conn = state.peer.connect(remoteId, { reliable: true });
+  state.remoteId = remoteId;
+  setupConnection(conn);
+}
+
+function setupConnection(conn){
+  state.conn = conn;
+
+  conn.on('open', () => {
+    state.status = 'connected';
+    state.reconnectAttempts = 0;
+    updateStatusOnly();
+    requestNotifPermission();
+    Sound.connect();
+    try{
+      confetti({ particleCount: 90, spread: 75, origin: { y: 0.35 }, colors: ['#00a884','#06cf9c','#53bdeb','#ffffff'] });
+    }catch(e){}
+    loadHistory();
+    state.screen = 'chat';
+    render();
+    setTimeout(()=>toast('تم الاتصال بنجاح 🎉', 'success'), 250);
+  });
+
+  conn.on('data', (data) => handleIncomingData(data));
+
+  conn.on('close', () => {
+    state.status = 'disconnected';
+    Sound.disconnect();
+    updateStatusOnly();
+    if(state.screen === 'chat') updateChatStatusBar();
+    else render();
+    toast('انقطع الاتصال 🔴', 'error');
+  });
+
+  conn.on('error', (err) => {
+    console.warn('Conn error:', err);
+  });
+}
+
+function updateStatusOnly(){
+  const badgeHost = document.querySelector('.status-badge');
+  if(badgeHost && badgeHost.parentElement){
+    badgeHost.outerHTML = statusBadge();
+    refreshIcons();
+  }
+}
+
+/* =========================================================================
+   DATA PROTOCOL
+   { type:'text', id, content, ts }
+   { type:'file-start', id, kind:'image'|'voice', mime, total, ts, duration? }
+   { type:'file-chunk', id, index, data }
+   { type:'file-end', id }
+   { type:'ack', id }
+   { type:'typing', on:true|false }
+   { type:'reaction', id, emoji, from }
+   { type:'clear' }
+========================================================================= */
+function handleIncomingData(data){
+  if(!data || !data.type) return;
+
+  switch(data.type){
+    case 'text': {
+      const msg = { id:data.id, from:'peer', kind:'text', content:data.content, ts:data.ts, status:'received', reactions:[] };
+      state.messages.push(msg);
+      saveHistory();
+      appendMessageDOM(msg);
+      Sound.receive();
+      notify('رسالة جديدة 💬', data.content);
+      sendRaw({ type:'ack', id:data.id });
+      break;
+    }
+    case 'file-start': {
+      state.incomingBuffers[data.id] = { chunks:[], total:data.total, kind:data.kind, mime:data.mime, ts:data.ts, duration:data.duration||0 };
+      break;
+    }
+    case 'file-chunk': {
+      const buf = state.incomingBuffers[data.id];
+      if(buf) buf.chunks[data.index] = data.data;
+      break;
+    }
+    case 'file-end': {
+      const buf = state.incomingBuffers[data.id];
+      if(!buf) return;
+      const full = buf.chunks.join('');
+      delete state.incomingBuffers[data.id];
+      const msg = { id:data.id, from:'peer', kind:buf.kind, content:full, mime:buf.mime, duration:buf.duration, ts:buf.ts, status:'received', reactions:[] };
+      state.messages.push(msg);
+      saveHistory();
+      appendMessageDOM(msg);
+      Sound.receive();
+      notify('رسالة جديدة 💬', buf.kind === 'image' ? '📷 صورة' : '🎤 رسالة صوتية');
+      sendRaw({ type:'ack', id:data.id });
+      break;
+    }
+    case 'ack': {
+      const msg = state.messages.find(m => m.id === data.id);
+      if(msg){ msg.status = 'delivered'; updateMessageStatusDOM(data.id, 'delivered'); saveHistory(); }
+      break;
+    }
+    case 'typing': {
+      state.peerTyping = !!data.on;
+      renderTypingIndicator();
+      if(state.peerTypingTimer) clearTimeout(state.peerTypingTimer);
+      if(data.on){
+        state.peerTypingTimer = setTimeout(()=>{ state.peerTyping=false; renderTypingIndicator(); }, 3500);
+      }
+      break;
+    }
+    case 'reaction': {
+      const msg = state.messages.find(m => m.id === data.id);
+      if(msg){
+        msg.reactions = msg.reactions || [];
+        const idx = msg.reactions.findIndex(r => r.from === 'peer');
+        if(idx >= 0) msg.reactions[idx].emoji = data.emoji;
+        else msg.reactions.push({ emoji:data.emoji, from:'peer' });
+        saveHistory();
+        updateReactionsDOM(data.id);
+        Sound.pop();
+      }
+      break;
+    }
+    case 'clear': {
+      state.messages = [];
+      saveHistory();
+      if(state.screen === 'chat') render();
+      toast('صاحبك مسح المحادثة', 'info');
+      break;
+    }
+  }
+}
+
+function sendRaw(obj){
+  if(state.conn && state.conn.open){
+    try{ state.conn.send(obj); }catch(e){ console.warn(e); }
+  }
+}
+
+/* =========================================================================
+   CHAT SCREEN
+========================================================================= */
+function ChatScreen(){
+  const remoteShort = (state.remoteId||'').replace('p2pchat-','');
+  return `
+  <div class="h-full w-full flex flex-col">
+    <div id="toastHost" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center"></div>
+
+    <!-- Header -->
+    <header class="flex items-center justify-between px-3 py-2.5 shrink-0" style="background:var(--bg-header); border-bottom:1px solid var(--border)">
+      <div class="flex items-center gap-3">
+        <div class="relative">
+          <div class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-white"
+               style="background:linear-gradient(135deg,var(--accent),var(--accent-dark));">
+            ${remoteShort.slice(0,2)}
+          </div>
+          <span id="onlineDot" class="absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 rounded-full border-2 ${state.status==='connected'?'bg-emerald-400 pulse-online':'bg-red-500'}" style="border-color:var(--bg-header)"></span>
+        </div>
+        <div>
+          <div class="font-bold text-sm">صاحبك (${remoteShort})</div>
+          <div id="chatStatusText" class="text-xs" style="color:${state.status==='connected'?'var(--accent-light)':'var(--text-muted)'}">
+            ${state.status==='connected' ? 'متصل الآن' : 'غير متصل'}
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="soundToggleBtn" class="icon-btn btn-press" title="الصوت">
+          <i data-lucide="${state.soundOn?'volume-2':'volume-x'}" class="w-5 h-5"></i>
+        </button>
+        <button id="clearChatBtn" class="icon-btn btn-press" title="مسح المحادثة">
+          <i data-lucide="trash-2" class="w-5 h-5"></i>
+        </button>
+        <button id="disconnectBtn" class="icon-btn btn-press" title="قطع الاتصال">
+          <i data-lucide="log-out" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Messages -->
+    <main id="messagesList" class="flex-1 overflow-y-auto px-3 py-4 space-y-1.5 scrollbar-none">
+      ${state.messages.map(m => MessageBubble(m)).join('')}
+    </main>
+
+    <!-- Typing indicator -->
+    <div id="typingRow" class="px-4 pb-1 ${state.peerTyping?'':'hidden'}">
+      <div class="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bubble-in" style="background:var(--bubble-in)">
+        <span class="typing-dot w-1.5 h-1.5 rounded-full" style="background:var(--text-secondary)"></span>
+        <span class="typing-dot w-1.5 h-1.5 rounded-full" style="background:var(--text-secondary)"></span>
+        <span class="typing-dot w-1.5 h-1.5 rounded-full" style="background:var(--text-secondary)"></span>
+      </div>
+    </div>
+
+    <!-- Image preview before send -->
+    <div id="imagePreviewBar" class="hidden px-3 pb-2"></div>
+
+    <!-- Input Footer -->
+    <footer class="shrink-0 px-2 py-2 flex items-end gap-1.5" style="background:var(--bg-header); border-top:1px solid var(--border)">
+      <input id="imageFileInput" type="file" accept="image/*" class="hidden" />
+      <button id="attachBtn" class="icon-btn btn-press shrink-0" title="إرسال صورة">
+        <i data-lucide="image-plus" class="w-6 h-6"></i>
+      </button>
+
+      <div class="flex-1 flex items-end rounded-3xl px-3 py-2" style="background:var(--bg-input)">
+        <textarea id="messageInput" rows="1" placeholder="اكتب رسالة..."
+          class="flex-1 bg-transparent outline-none resize-none text-sm leading-6 max-h-28 placeholder:text-[13px]"></textarea>
+      </div>
+
+      <button id="micBtn" class="icon-btn btn-press shrink-0 relative" title="تسجيل صوتي (اضغط مطولاً)">
+        <i data-lucide="mic" class="w-6 h-6"></i>
+      </button>
+      <button id="sendBtn" class="btn-press shrink-0 w-11 h-11 rounded-full flex items-center justify-center text-white"
+        style="background:var(--accent)">
+        <i data-lucide="send" class="w-5 h-5 -rotate-[35deg] translate-x-[1px]"></i>
+      </button>
+    </footer>
+
+    <!-- Recording bar -->
+    <div id="recordingBar" class="hidden absolute bottom-16 left-0 right-0 mx-3 rounded-2xl px-4 py-3 items-center justify-between"
+         style="background:var(--bg-panel); border:1px solid var(--border)">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-red-500 rec-dot"></span>
+        <span id="recordTimer" class="text-sm font-bold">00:00</span>
+        <span class="text-xs" style="color:var(--text-secondary)">جاري التسجيل...</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="cancelRecordBtn" class="icon-btn btn-press" style="color:var(--danger)"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
+        <button id="stopRecordBtn" class="btn-press px-3 py-1.5 rounded-full text-white text-xs font-bold" style="background:var(--accent)">إرسال</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reaction Picker -->
+  <div id="reactionPicker" class="hidden fixed z-40 rounded-full px-2 py-1.5 flex items-center gap-1 fade-scale"
+       style="background:var(--bg-panel); border:1px solid var(--border); box-shadow:0 10px 30px rgba(0,0,0,.4)">
+    ${['❤️','😂','👍','🔥','😮'].map(e => `<button class="reaction-emoji-btn text-xl p-1.5 rounded-full hover:bg-white/10 btn-press" data-emoji="${e}">${e}</button>`).join('')}
+  </div>
+
+  <!-- Message context menu (copy) -->
+  <div id="msgContextMenu" class="hidden fixed z-40 rounded-xl overflow-hidden fade-scale text-sm"
+       style="background:var(--bg-panel); border:1px solid var(--border); box-shadow:0 10px 30px rgba(0,0,0,.4)">
+    <button id="ctxCopyBtn" class="flex items-center gap-2 px-4 py-2.5 w-full hover:bg-white/5"><i data-lucide="copy" class="w-4 h-4"></i> نسخ النص</button>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center flex-col">
+    <button id="closeLightbox" class="absolute top-4 left-4 icon-btn btn-press bg-black/40"><i data-lucide="x" class="w-6 h-6 text-white"></i></button>
+    <div id="lightboxContainer" class="w-full h-full flex items-center justify-center overflow-hidden">
+      <img id="lightboxImg" src="" class="max-w-[92vw] max-h-[85vh] select-none" draggable="false" />
+    </div>
+    <p class="text-white/60 text-xs mt-3">دبل تاب أو استخدم إصبعين للتكبير</p>
+  </div>
+
+  <!-- Clear chat confirm modal -->
+  <div id="clearModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-2xl p-5 fade-scale" style="background:var(--bg-panel); border:1px solid var(--border)">
+      <div class="w-12 h-12 rounded-full bg-red-500/15 flex items-center justify-center mb-3">
+        <i data-lucide="trash-2" class="w-6 h-6" style="color:var(--danger)"></i>
+      </div>
+      <h3 class="font-bold text-base mb-1">مسح المحادثة؟</h3>
+      <p class="text-sm mb-4" style="color:var(--text-secondary)">هيتم حذف كل الرسائل من جهازك، والإجراء ده مينفعش يترجع.</p>
+      <div class="flex gap-2">
+        <button id="cancelClearBtn" class="flex-1 py-2.5 rounded-xl font-bold text-sm" style="background:var(--bg-input)">إلغاء</button>
+        <button id="confirmClearBtn" class="flex-1 py-2.5 rounded-xl font-bold text-sm text-white" style="background:var(--danger)">مسح نهائي</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image preview modal before sending -->
+  <div id="sendImageModal" class="hidden fixed inset-0 z-50 modal-backdrop items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-2xl p-4 fade-scale" style="background:var(--bg-panel); border:1px solid var(--border)">
+      <h3 class="font-bold text-sm mb-3">إرسال صورة</h3>
+      <img id="sendImagePreview" class="w-full rounded-xl mb-4 max-h-80 object-contain bg-black/30" />
+      <div class="flex gap-2">
+        <button id="cancelSendImageBtn" class="flex-1 py-2.5 rounded-xl font-bold text-sm" style="background:var(--bg-input)">إلغاء</button>
+        <button id="confirmSendImageBtn" class="flex-1 py-2.5 rounded-xl font-bold text-sm text-white" style="background:var(--accent)">إرسال</button>
+      </div>
+    </div>
+  </div>
+  `;
+}
+
+/* ---------- message bubble template ---------- */
+function MessageBubble(m){
+  const isMe = m.from === 'me';
+  const align = isMe ? 'justify-end' : 'justify-start';
+  const bubbleColor = isMe ? 'var(--bubble-out)' : 'var(--bubble-in)';
+  const shape = isMe ? 'bubble-out' : 'bubble-in';
+  const anim = isMe ? 'msg-out' : 'msg-in';
+
+  let inner = '';
+  if(m.kind === 'text'){
+    inner = `<div class="text-[14.5px] leading-6 whitespace-pre-wrap break-words">${linkify(m.content)}</div>`;
+  } else if(m.kind === 'image'){
+    inner = `<img src="${m.content}" data-full="${m.content}" class="msg-image rounded-lg max-w-[240px] max-h-[300px] object-cover cursor-pointer" loading="lazy" />`;
+  } else if(m.kind === 'voice'){
+    inner = `
+      <div class="flex items-center gap-2.5 min-w-[190px]">
+        <button class="voice-play-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-white" style="background:rgba(255,255,255,.12)">
+          <i data-lucide="play" class="w-4 h-4"></i>
+        </button>
+        <div class="flex-1">
+          <div class="voice-bar" style="color:${isMe?'#bfe9df':'var(--text-secondary)'}">
+            ${Array.from({length:28}).map((_,i)=>`<span style="height:${6+Math.round(Math.sin(i*1.3)*8+8)}px"></span>`).join('')}
+          </div>
+        </div>
+        <span class="text-[11px] shrink-0" style="color:${isMe?'#bfe9df':'var(--text-secondary)'}">${formatDuration(m.duration||0)}</span>
+        <audio class="voice-audio hidden" src="${m.content}" preload="none"></audio>
+      </div>`;
+  }
+
+  const statusIcon = isMe ? (m.status === 'delivered'
+      ? `<i data-lucide="check-check" class="w-3.5 h-3.5 check-delivered"></i>`
+      : `<i data-lucide="check" class="w-3.5 h-3.5 check-sent"></i>`) : '';
+
+  const reactionsHtml = (m.reactions && m.reactions.length)
+    ? `<div class="flex gap-0.5 absolute -bottom-3 ${isMe?'left-1':'right-1'}">
+        ${m.reactions.map(r => `<span class="reaction-chip text-[11px] bg-black/40 rounded-full px-1.5 py-0.5 border" style="border-color:var(--border)">${r.emoji}</span>`).join('')}
+      </div>` : '';
+
+  return `
+  <div class="flex ${align} ${m.reactions&&m.reactions.length?'mb-3':''}">
+    <div class="msg-bubble ${anim} relative group max-w-[78%] sm:max-w-[65%] px-3 py-2 ${shape}"
+         data-id="${m.id}" data-kind="${m.kind}" data-content="${m.kind==='text'?escapeHtml(m.content):''}"
+         style="background:${bubbleColor}">
+      ${inner}
+      <div class="flex items-center gap-1 justify-end mt-1 select-none">
+        <span class="text-[10.5px]" style="color:${isMe?'#bfe9df':'var(--text-muted)'}">${formatTime(m.ts)}</span>
+        ${statusIcon}
+      </div>
+      ${reactionsHtml}
+    </div>
+  </div>`;
+}
+
+function scrollToBottom(smooth=true){
+  const list = document.getElementById('messagesList');
+  if(list) list.scrollTo({ top: list.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function appendMessageDOM(msg){
+  const list = document.getElementById('messagesList');
+  if(!list) return;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = MessageBubble(msg);
+  list.appendChild(wrap.firstElementChild);
+  refreshIcons();
+  scrollToBottom();
+  bindMessageBubbleEvents(list.lastElementChild);
+}
+
+function updateMessageStatusDOM(id, status){
+  const bubble = document.querySelector(`.msg-bubble[data-id="${id}"]`);
+  if(!bubble) return;
+  const iconHost = bubble.querySelector('[data-lucide="check"], [data-lucide="check-check"]');
+  if(iconHost){
+    iconHost.outerHTML = status === 'delivered'
+      ? `<i data-lucide="check-check" class="w-3.5 h-3.5 check-delivered"></i>`
+      : `<i data-lucide="check" class="w-3.5 h-3.5 check-sent"></i>`;
+    refreshIcons();
+  }
+}
+
+function updateReactionsDOM(id){
+  const bubble = document.querySelector(`.msg-bubble[data-id="${id}"]`);
+  const msg = state.messages.find(m => m.id === id);
+  if(!bubble || !msg) return;
+  const existing = bubble.querySelector('.reaction-chip')?.parentElement;
+  if(existing) existing.remove();
+  if(msg.reactions && msg.reactions.length){
+    const isMe = msg.from === 'me';
+    const div = document.createElement('div');
+    div.className = `flex gap-0.5 absolute -bottom-3 ${isMe?'left-1':'right-1'}`;
+    div.innerHTML = msg.reactions.map(r => `<span class="reaction-chip text-[11px] bg-black/40 rounded-full px-1.5 py-0.5 border" style="border-color:var(--border)">${r.emoji}</span>`).join('');
+    bubble.appendChild(div);
+    bubble.parentElement.classList.add('mb-3');
+  }
+}
+
+function renderTypingIndicator(){
+  const row = document.getElementById('typingRow');
+  if(!row) return;
+  row.classList.toggle('hidden', !state.peerTyping);
+  if(state.peerTyping) scrollToBottom();
+}
+
+function updateChatStatusBar(){
+  const dot = document.getElementById('onlineDot');
+  const txt = document.getElementById('chatStatusText');
+  if(dot){
+    dot.className = `absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 rounded-full border-2 ${state.status==='connected'?'bg-emerald-400 pulse-online':'bg-red-500'}`;
+    dot.style.borderColor = 'var(--bg-header)';
+  }
+  if(txt){
+    txt.textContent = state.status === 'connected' ? 'متصل الآن' : 'غير متصل';
+    txt.style.color = state.status === 'connected' ? 'var(--accent-light)' : 'var(--text-muted)';
+  }
+}
+
+/* =========================================================================
+   CHAT EVENT BINDINGS
+========================================================================= */
+function bindChatEvents(){
+  scrollToBottom(false);
+
+  document.querySelectorAll('.msg-bubble').forEach(bindMessageBubbleEvents);
+
+  const input = document.getElementById('messageInput');
+  const sendBtn = document.getElementById('sendBtn');
+
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 112) + 'px';
+    sendTypingSignal(true);
+  });
+  input.addEventListener('keydown', (e) => {
+    if(e.key === 'Enter' && !e.shiftKey){
+      e.preventDefault();
+      submitTextMessage();
+    }
+  });
+  sendBtn.onclick = submitTextMessage;
+
+  function submitTextMessage(){
+    const text = input.value.trim();
+    if(!text) return;
+    sendTextMessage(text);
+    input.value = '';
+    input.style.height = 'auto';
+    sendTypingSignal(false);
+  }
+
+  // attach image
+  const attachBtn = document.getElementById('attachBtn');
+  const fileInput = document.getElementById('imageFileInput');
+  attachBtn.onclick = () => fileInput.click();
+  fileInput.onchange = (e) => {
+    const file = e.target.files[0];
+    if(!file) return;
+    if(!file.type.startsWith('image/')){ toast('اختار ملف صورة بس 🙏', 'error'); return; }
+    if(file.size > 5*1024*1024){ toast('حجم الصورة أكبر من 5 ميجا 🚫', 'error'); return; }
+    state.pendingImageFile = file;
+    showImagePreviewModal(file);
+    fileInput.value = '';
+  };
+
+  document.getElementById('cancelSendImageBtn').onclick = closeImagePreviewModal;
+  document.getElementById('confirmSendImageBtn').onclick = () => {
+    closeImagePreviewModal();
+    if(state.pendingImageFile) compressAndSendImage(state.pendingImageFile);
+  };
+
+  // mic recording (press & hold, or click to toggle for desktop)
+  const micBtn = document.getElementById('micBtn');
+  let holdTimer = null;
+  micBtn.addEventListener('mousedown', startRecordingSafe);
+  micBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startRecordingSafe(); }, { passive:false });
+  micBtn.addEventListener('mouseup', () => {});
+  micBtn.addEventListener('touchend', () => {});
+  micBtn.addEventListener('click', () => {
+    if(!state.isRecording) startRecordingSafe();
+  });
+
+  function startRecordingSafe(){ if(!state.isRecording) startRecording(); }
+
+  document.getElementById('stopRecordBtn').onclick = () => stopRecording(true);
+  document.getElementById('cancelRecordBtn').onclick = () => stopRecording(false);
+
+  // header buttons
+  document.getElementById('clearChatBtn').onclick = () => showModal('clearModal');
+  document.getElementById('cancelClearBtn').onclick = () => hideModal('clearModal');
+  document.getElementById('confirmClearBtn').onclick = () => {
+    state.messages = [];
+    saveHistory();
+    sendRaw({ type:'clear' });
+    hideModal('clearModal');
+    render();
+    toast('تم مسح المحادثة', 'success');
+  };
+
+  document.getElementById('disconnectBtn').onclick = () => {
+    if(state.conn) state.conn.close();
+    state.status = 'disconnected';
+    state.screen = 'connect';
+    render();
+  };
+
+  document.getElementById('soundToggleBtn').onclick = (e) => {
+    state.soundOn = !state.soundOn;
+    localStorage.setItem(STORAGE_KEYS.soundOn, state.soundOn ? '1':'0');
+    render();
+  };
+
+  // reaction picker global dismiss
+  document.addEventListener('click', globalDismissHandler);
+
+  // lightbox
+  document.getElementById('closeLightbox').onclick = closeLightbox;
+  document.getElementById('lightbox').addEventListener('click', (e) => {
+    if(e.target.id === 'lightbox') closeLightbox();
+  });
+  setupLightboxZoom();
+
+  // reaction emoji buttons
+  document.querySelectorAll('.reaction-emoji-btn').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const emoji = btn.dataset.emoji;
+      if(state.activeReactionMsgId) applyReaction(state.activeReactionMsgId, emoji, 'me');
+      hideReactionPicker();
+    };
+  });
+
+  document.getElementById('ctxCopyBtn').onclick = () => {
+    const menu = document.getElementById('msgContextMenu');
+    const text = menu.dataset.text || '';
+    copyToClipboard(text);
+    toast('تم نسخ النص 📋', 'success');
+    hideContextMenu();
+  };
+}
+
+function globalDismissHandler(e){
+  const picker = document.getElementById('reactionPicker');
+  const menu = document.getElementById('msgContextMenu');
+  if(picker && !picker.contains(e.target) && !e.target.closest('.msg-bubble')) hideReactionPicker();
+  if(menu && !menu.contains(e.target) && !e.target.closest('.msg-bubble')) hideContextMenu();
+}
+
+function bindMessageBubbleEvents(bubble){
+  if(!bubble) return;
+  let pressTimer = null;
+
+  const openPicker = (e) => {
+    e.preventDefault();
+    state.activeReactionMsgId = bubble.dataset.id;
+    showReactionPicker(bubble);
+  };
+
+  bubble.addEventListener('dblclick', openPicker);
+  bubble.addEventListener('touchstart', () => {
+    pressTimer = setTimeout(() => openPicker({ preventDefault(){} }), 480);
+  }, { passive:true });
+  bubble.addEventListener('touchend', () => clearTimeout(pressTimer));
+  bubble.addEventListener('touchmove', () => clearTimeout(pressTimer));
+
+  // right-click / long-press alt for copy (text only)
+  bubble.addEventListener('contextmenu', (e) => {
+    if(bubble.dataset.kind === 'text'){
+      e.preventDefault();
+      showContextMenu(bubble, e.clientX, e.clientY);
+    }
+  });
+
+  // image click -> lightbox
+  const img = bubble.querySelector('.msg-image');
+  if(img){
+    img.addEventListener('click', () => openLightbox(img.dataset.full));
+  }
+
+  // voice play
+  const playBtn = bubble.querySelector('.voice-play-btn');
+  if(playBtn){
+    const audio = bubble.querySelector('.voice-audio');
+    playBtn.addEventListener('click', () => {
+      if(audio.paused){
+        document.querySelectorAll('.voice-audio').forEach(a => { if(a!==audio){ a.pause(); a.currentTime=0; }});
+        audio.play();
+        playBtn.innerHTML = `<i data-lucide="pause" class="w-4 h-4"></i>`;
+      } else {
+        audio.pause();
+        playBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i>`;
+      }
+      refreshIcons();
+    });
+    audio.addEventListener('ended', () => {
+      playBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i>`;
+      refreshIcons();
+    });
+  }
+}
+
+function showReactionPicker(bubble){
+  const picker = document.getElementById('reactionPicker');
+  const rect = bubble.getBoundingClientRect();
+  picker.style.top = (rect.top - 52 + window.scrollY) + 'px';
+  picker.style.left = Math.min(Math.max(rect.left, 8), window.innerWidth - 220) + 'px';
+  picker.classList.remove('hidden');
+  picker.classList.add('flex');
+}
+function hideReactionPicker(){
+  const picker = document.getElementById('reactionPicker');
+  if(picker){ picker.classList.add('hidden'); picker.classList.remove('flex'); }
+  state.activeReactionMsgId = null;
+}
+
+function showContextMenu(bubble, x, y){
+  const menu = document.getElementById('msgContextMenu');
+  menu.dataset.text = bubble.dataset.content || '';
+  menu.style.top = Math.min(y, window.innerHeight-60) + 'px';
+  menu.style.left = Math.min(x, window.innerWidth-160) + 'px';
+  menu.classList.remove('hidden');
+}
+function hideContextMenu(){
+  const menu = document.getElementById('msgContextMenu');
+  if(menu) menu.classList.add('hidden');
+}
+
+function applyReaction(id, emoji, from){
+  const msg = state.messages.find(m => m.id === id);
+  if(!msg) return;
+  msg.reactions = msg.reactions || [];
+  const idx = msg.reactions.findIndex(r => r.from === from);
+  if(idx >= 0) msg.reactions[idx].emoji = emoji;
+  else msg.reactions.push({ emoji, from });
+  saveHistory();
+  updateReactionsDOM(id);
+  if(from === 'me') sendRaw({ type:'reaction', id, emoji });
+}
+
+function showModal(id){
+  const m = document.getElementById(id);
+  m.classList.remove('hidden'); m.classList.add('flex');
+}
+function hideModal(id){
+  const m = document.getElementById(id);
+  m.classList.add('hidden'); m.classList.remove('flex');
+}
+
+/* =========================================================================
+   TEXT MESSAGES
+========================================================================= */
+function sendTextMessage(text){
+  const id = uid();
+  const ts = Date.now();
+  const msg = { id, from:'me', kind:'text', content:text, ts, status:'sent', reactions:[] };
+  state.messages.push(msg);
+  saveHistory();
+  appendMessageDOM(msg);
+  sendRaw({ type:'text', id, content:text, ts });
+  Sound.send();
+}
+
+let typingSentAt = 0;
+function sendTypingSignal(on){
+  const now = Date.now();
+  if(on){
+    if(now - typingSentAt > 1200){
+      sendRaw({ type:'typing', on:true });
+      typingSentAt = now;
+    }
+    if(state.typingTimeout) clearTimeout(state.typingTimeout);
+    state.typingTimeout = setTimeout(() => sendRaw({ type:'typing', on:false }), 2000);
+  } else {
+    sendRaw({ type:'typing', on:false });
+  }
+}
+
+/* =========================================================================
+   IMAGE HANDLING
+========================================================================= */
+function showImagePreviewModal(file){
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById('sendImagePreview').src = e.target.result;
+    showModal('sendImageModal');
+  };
+  reader.readAsDataURL(file);
+}
+function closeImagePreviewModal(){ hideModal('sendImageModal'); }
+
+function compressAndSendImage(file){
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      let { width, height } = img;
+      if(width > maxDim || height > maxDim){
+        const ratio = Math.min(maxDim/width, maxDim/height);
+        width = Math.round(width*ratio); height = Math.round(height*ratio);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+      const id = uid();
+      const ts = Date.now();
+      const msg = { id, from:'me', kind:'image', content:dataUrl, ts, status:'sent', reactions:[] };
+      state.messages.push(msg);
+      saveHistory();
+      appendMessageDOM(msg);
+      Sound.send();
+      sendFileInChunks(id, 'image', 'image/jpeg', dataUrl, ts);
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+/* chunked transfer over the WebRTC data channel */
+const CHUNK_SIZE = 14000;
+function sendFileInChunks(id, kind, mime, base64Data, ts, duration){
+  const total = Math.ceil(base64Data.length / CHUNK_SIZE);
+  sendRaw({ type:'file-start', id, kind, mime, total, ts, duration });
+  let index = 0;
+  function sendNext(){
+    if(index >= total){ sendRaw({ type:'file-end', id }); return; }
+    const chunk = base64Data.slice(index*CHUNK_SIZE, (index+1)*CHUNK_SIZE);
+    sendRaw({ type:'file-chunk', id, index, data:chunk });
+    index++;
+    setTimeout(sendNext, 4); // throttle to avoid overwhelming the data channel buffer
+  }
+  sendNext();
+}
+
+/* =========================================================================
+   VOICE RECORDING
+========================================================================= */
+async function startRecording(){
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    state.mediaRecorder = recorder;
+    state.audioChunks = [];
+    state.isRecording = true;
+    state.recordStart = Date.now();
+
+    recorder.ondataavailable = (e) => { if(e.data.size > 0) state.audioChunks.push(e.data); };
+    recorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); };
+    recorder.start();
+
+    const bar = document.getElementById('recordingBar');
+    bar.classList.remove('hidden'); bar.classList.add('flex');
+    document.getElementById('recordTimer').textContent = '00:00';
+    state.recordTimerInt = setInterval(() => {
+      const sec = (Date.now() - state.recordStart)/1000;
+      document.getElementById('recordTimer').textContent = formatDuration(sec);
+      if(sec >= 120) stopRecording(true); // safety cap 2min
+    }, 250);
+  }catch(err){
+    toast('محتاجين إذن الميكروفون عشان نسجل 🎤', 'error');
+  }
+}
+
+function stopRecording(send){
+  if(!state.isRecording || !state.mediaRecorder) return;
+  state.isRecording = false;
+  clearInterval(state.recordTimerInt);
+  const bar = document.getElementById('recordingBar');
+  if(bar){ bar.classList.add('hidden'); bar.classList.remove('flex'); }
+
+  const duration = (Date.now() - state.recordStart)/1000;
+  const recorder = state.mediaRecorder;
+
+  recorder.onstop = () => {
+    recorder.stream.getTracks().forEach(t => t.stop());
+    if(!send || duration < 0.6){ if(duration < 0.6 && send) toast('التسجيل قصير جداً', 'error'); return; }
+    const blob = new Blob(state.audioChunks, { type: recorder.mimeType || 'audio/webm' });
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target.result;
+      const id = uid();
+      const ts = Date.now();
+      const msg = { id, from:'me', kind:'voice', content:dataUrl, mime:blob.type, duration, ts, status:'sent', reactions:[] };
+      state.messages.push(msg);
+      saveHistory();
+      appendMessageDOM(msg);
+      Sound.send();
+      sendFileInChunks(id, 'voice', blob.type, dataUrl, ts, duration);
+    };
+    reader.readAsDataURL(blob);
+  };
+  recorder.stop();
+}
+
+/* =========================================================================
+   LIGHTBOX (with pinch/double-tap zoom)
+========================================================================= */
+let lightboxScale = 1, lightboxX = 0, lightboxY = 0;
+let lastTapTime = 0;
+let pinchStartDist = 0, pinchStartScale = 1;
+let isDragging = false, dragStartX = 0, dragStartY = 0;
+
+function openLightbox(src){
+  const lb = document.getElementById('lightbox');
+  const img = document.getElementById('lightboxImg');
+  img.src = src;
+  lightboxScale = 1; lightboxX = 0; lightboxY = 0;
+  applyLightboxTransform();
+  lb.classList.remove('hidden'); lb.classList.add('flex');
+}
+function closeLightbox(){
+  const lb = document.getElementById('lightbox');
+  lb.classList.add('hidden'); lb.classList.remove('flex');
+}
+function applyLightboxTransform(){
+  const img = document.getElementById('lightboxImg');
+  if(img) img.style.transform = `translate(${lightboxX}px, ${lightboxY}px) scale(${lightboxScale})`;
+}
+
+function setupLightboxZoom(){
+  const img = document.getElementById('lightboxImg');
+  if(!img) return;
+
+  img.addEventListener('dblclick', () => {
+    lightboxScale = lightboxScale > 1 ? 1 : 2.4;
+    lightboxX = 0; lightboxY = 0;
+    applyLightboxTransform();
+  });
+
+  img.addEventListener('touchend', (e) => {
+    if(e.touches.length === 0 && e.changedTouches.length === 1 && pinchStartDist === 0){
+      const now = Date.now();
+      if(now - lastTapTime < 300){
+        lightboxScale = lightboxScale > 1 ? 1 : 2.4;
+        lightboxX = 0; lightboxY = 0;
+        applyLightboxTransform();
+      }
+      lastTapTime = now;
+    }
+  });
+
+  img.addEventListener('touchstart', (e) => {
+    if(e.touches.length === 2){
+      pinchStartDist = getTouchDist(e.touches);
+      pinchStartScale = lightboxScale;
+    } else if(e.touches.length === 1 && lightboxScale > 1){
+      isDragging = true;
+      dragStartX = e.touches[0].clientX - lightboxX;
+      dragStartY = e.touches[0].clientY - lightboxY;
+    }
+  }, { passive:true });
+
+  img.addEventListener('touchmove', (e) => {
+    if(e.touches.length === 2){
+      e.preventDefault();
+      const dist = getTouchDist(e.touches);
+      lightboxScale = Math.min(Math.max(pinchStartScale * (dist/pinchStartDist), 1), 5);
+      applyLightboxTransform();
+    } else if(e.touches.length === 1 && isDragging){
+      lightboxX = e.touches[0].clientX - dragStartX;
+      lightboxY = e.touches[0].clientY - dragStartY;
+      applyLightboxTransform();
+    }
+  }, { passive:false });
+
+  img.addEventListener('touchend', () => { pinchStartDist = 0; isDragging = false; });
+
+  // desktop wheel zoom
+  img.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    lightboxScale = Math.min(Math.max(lightboxScale - e.deltaY*0.0015, 1), 5);
+    applyLightboxTransform();
+  }, { passive:false });
+}
+
+function getTouchDist(touches){
+  const dx = touches[0].clientX - touches[1].clientX;
+  const dy = touches[0].clientY - touches[1].clientY;
+  return Math.sqrt(dx*dx + dy*dy);
+}
+
+/* =========================================================================
+   INIT
+========================================================================= */
+window.addEventListener('DOMContentLoaded', () => {
+  const savedSound = localStorage.getItem(STORAGE_KEYS.soundOn);
+  if(savedSound !== null) state.soundOn = savedSound === '1';
+  loadHistory();
+  render();
+  initPeer();
+});
+
+window.addEventListener('beforeunload', () => { saveHistory(); });
+</script>
+</body>
+</html>
